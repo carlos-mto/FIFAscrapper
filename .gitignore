@@ -107,11 +107,20 @@ celerybeat.pid
 # Environments
 .env
 .venv
+/.venv/
+/bin/
 env/
 venv/
 ENV/
 env.bak/
 venv.bak/
+
+# Herramientas
+.ruff_cache/
+
+# Estado generado por crawls
+*.sqlite3
+/crawls/
 
 # Spyder project settings
 .spyderproject
