@@ -21,6 +21,9 @@ si el tuyo es otro: `env UID=$(id -u) GID=$(id -g) docker compose up`.
 
 Para reanudar después de una parada o un bloqueo, vuelve a ejecutar el mismo comando.
 
+`docker compose up` también arranca el visor, así que el comando sigue en marcha al terminar el
+crawl (`Ctrl+C` para salir).
+
 Para repetir errores:
 
 ```bash
@@ -32,6 +35,15 @@ Para ejecutar los tests:
 ```bash
 docker compose run --rm --no-deps -w /app urls pytest -p no:cacheprovider
 ```
+
+## Ver los datos
+
+```bash
+docker compose up web
+```
+
+Abre http://localhost:8115: progreso del crawl, alturas y tabla de jugadores con buscador, en
+solo lectura y accesible únicamente desde este equipo. `WEB_PORT` cambia el puerto.
 
 ## Instalación local
 

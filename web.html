@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FIFA Scraper</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --text: #1b1d1f; --muted: #54595f; --line: #dcdee1; --control: #80858b;
+  --accent: #1d5fbf; --ok: #1e6b36; --warn: #7a5200; --bad: #a4221c;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15171a; --text: #e8e9ea; --muted: #a8adb3; --line: #32373c; --control: #747a81;
+    --accent: #85b6ff; --ok: #7fd092; --warn: #e3b65a; --bad: #ff958d;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; max-width: 60rem; padding: 1rem .75rem 3rem;
+  background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+h1 { margin: 0; font-size: 1.35rem; }
+h2 { margin: 0 0 .5rem; font-size: 1rem; }
+[hidden] { display: none !important; }
+header, .toolbar, .pager, .stats {
+  display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: end;
+}
+header { justify-content: space-between; }
+section { padding: 1rem 0; border-bottom: 1px solid var(--line); }
+p { margin: .25rem 0; }
+.muted { color: var(--muted); font-size: .85rem; }
+label { display: grid; gap: .2rem; color: var(--muted); font-size: .85rem; }
+input, select, .pager button {
+  padding: .4rem .55rem; border: 1px solid var(--control); border-radius: 4px;
+  background: var(--bg); color: var(--text); font: 15px system-ui, sans-serif;
+}
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+progress {
+  display: block; width: 100%; height: .6rem; border: 0; appearance: none;
+  background: var(--line);
+}
+progress::-webkit-progress-bar { background: var(--line); }
+progress::-webkit-progress-value { background: var(--accent); }
+progress::-moz-progress-bar { background: var(--accent); }
+ul { margin: 0; padding: 0; list-style: none; }
+#counts { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin-top: .5rem; }
+#histogram { display: flex; gap: 2px; max-width: 34rem; margin-top: .75rem; }
+#histogram li {
+  flex: 1; min-width: 0; text-align: center; color: var(--muted); font-size: .7rem;
+}
+.slot { display: flex; align-items: end; height: 4rem; border-bottom: 1px solid var(--control); }
+.slot i { display: block; width: 100%; background: var(--accent); }
+.sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  white-space: nowrap;
+}
+.toolbar { padding: 1rem 0 .5rem; }
+.toolbar label:first-child { flex: 1 1 12rem; }
+#message { padding: .5rem 0; }
+#message.bad { color: var(--bad); }
+#message:empty { padding: 0; }
+.table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td {
+  padding: .45rem .6rem; border-bottom: 1px solid var(--line);
+  text-align: left; vertical-align: top;
+}
+th button {
+  padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer;
+  font: 600 .85rem system-ui, sans-serif;
+}
+th[aria-sort] button { color: var(--text); }
+th[aria-sort="ascending"] button::after { content: " \2191"; }
+th[aria-sort="descending"] button::after { content: " \2193"; }
+th.number, td.number { text-align: right; white-space: nowrap; }
+td:first-child { overflow-wrap: anywhere; }
+td small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+a { color: var(--accent); }
+.ok { color: var(--ok); }
+.partial { color: var(--warn); }
+.pending { color: var(--muted); }
+.in_progress { color: var(--accent); }
+.rate_limited, .error { color: var(--bad); }
+.pager { align-items: center; justify-content: space-between; padding-top: .75rem; }
+.pager button { cursor: pointer; }
+.pager button[aria-disabled="true"] { opacity: .45; cursor: default; }
+@media (max-width: 30rem) {
+  body { font-size: 13px; }
+  th, td { padding-inline: .3rem; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>FIFA Scraper</h1>
+    <p class="muted" id="updated">Sin actualizaciones</p>
+  </div>
+  <label id="season-label" hidden>Temporada <select id="season"></select></label>
+</header>
+<main>
+  <div id="overview" hidden>
+    <section aria-labelledby="progress-title">
+      <h2 id="progress-title">Progreso del rastreo</h2>
+      <p id="progress-text"></p>
+      <progress id="progress" aria-labelledby="progress-text" max="1" value="0"></progress>
+      <ul id="counts"></ul>
+    </section>
+    <section aria-labelledby="height-title">
+      <h2 id="height-title">Altura</h2>
+      <p id="height-text"></p>
+      <ul id="histogram" aria-label="Jugadores por tramos de altura de 5 cm"></ul>
+    </section>
+  </div>
+  <div class="toolbar" id="toolbar" hidden>
+    <label>Buscar por nombre <input id="q" type="search" autocomplete="off"></label>
+    <label>Estado <select id="status"><option value="">Todos</option></select></label>
+  </div>
+  <p id="message" role="status">Cargando jugadores…</p>
+  <div id="results" hidden>
+    <div class="table">
+      <table>
+        <caption class="sr">Jugadores</caption>
+        <thead>
+          <tr>
+            <th scope="col"><button type="button" data-sort="name">Nombre</button></th>
+            <th scope="col" class="number">
+              <button type="button" data-sort="height_cm">Altura</button>
+            </th>
+            <th scope="col"><button type="button" data-sort="status">Estado</button></th>
+            <th scope="col"><button type="button" data-sort="fetched_at">Fecha</button></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <nav class="pager" aria-label="Paginación">
+      <button type="button" id="previous">Anterior</button>
+      <span id="page-text"></span>
+      <button type="button" id="next">Siguiente</button>
+    </nav>
+  </div>
+</main>
+<script>
+"use strict";
+const STATUSES = {
+  ok: "Completo", partial: "Parcial", pending: "Pendiente", in_progress: "En cola",
+  rate_limited: "Bloqueado", error: "Error",
+};
+const $ = (id) => document.getElementById(id);
+const state = { season: "", q: "", status: "", sort: "name", dir: "asc", page: 1 };
+const rendered = {};
+let pages = 1;
+let latest = 0;
+let debounce;
+
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+// Evita reconstruir (y perder el foco o la selección) si los datos no han cambiado.
+function changed(key, data) {
+  const json = JSON.stringify(data);
+  if (rendered[key] === json) return false;
+  rendered[key] = json;
+  return true;
+}
+
+function setMessage(text, bad) {
+  if ($("message").textContent !== text) $("message").textContent = text;
+  $("message").className = bad ? "bad" : "";
+}
+
+function dateElement(value) {
+  if (!value) return element("span", "—");
+  const node = element("time", new Date(value).toLocaleString("es", {
+    dateStyle: "short", timeStyle: "short",
+  }));
+  node.dateTime = value;
+  return node;
+}
+
+function renderSummary(data) {
+  if (!changed("summary", data)) return;
+  $("season").replaceChildren(...data.seasons.map((season) => new Option(season, season)));
+  $("season").value = data.season ?? "";
+  $("updated").replaceChildren(
+    ...(data.last_fetched_at
+      ? ["Última actualización: ", dateElement(data.last_fetched_at)]
+      : ["Sin actualizaciones"]),
+  );
+  const done = (data.counts.ok ?? 0) + (data.counts.partial ?? 0);
+  $("progress-text").textContent = `${done} de ${data.total} jugadores con datos`;
+  $("progress").max = data.total || 1;
+  $("progress").value = done;
+  $("counts").replaceChildren(...Object.entries(STATUSES)
+    .filter(([status]) => data.counts[status])
+    .map(([status, label]) => element("li", `${label}: ${data.counts[status]}`, status)));
+  const { min, avg, max } = data.height;
+  $("height-text").textContent = min === null
+    ? "Todavía no hay alturas."
+    : `Mínima ${min} cm · Media ${avg.toLocaleString("es")} cm · Máxima ${max} cm`;
+  const top = Math.max(1, ...data.histogram.map((bin) => bin.count));
+  $("histogram").replaceChildren(...data.histogram.map((bin) => {
+    const item = element("li");
+    const label = `De ${bin.from} a ${bin.from + 4} cm: ${bin.count} jugadores`;
+    item.title = label;
+    const count = element("div", bin.count);
+    const slot = element("div", undefined, "slot");
+    const bar = element("i");
+    bar.style.height = `${(bin.count / top) * 100}%`;
+    slot.append(bar);
+    const from = element("div", bin.from);
+    for (const node of [count, slot, from]) node.setAttribute("aria-hidden", "true");
+    item.append(element("span", label, "sr"), count, slot, from);
+    return item;
+  }));
+}
+
+function renderRow(player) {
+  const row = element("tr");
+  const name = element("td");
+  if (/^https?:\/\//i.test(player.url)) {
+    const link = element("a", player.name);
+    link.href = player.url;
+    link.rel = "noopener noreferrer";
+    link.dataset.id = player.player_id;
+    name.append(link);
+  } else {
+    name.textContent = player.name;
+  }
+  const height = element(
+    "td", player.height_cm === null ? "—" : `${player.height_cm} cm`, "number",
+  );
+  const status = element("td");
+  status.append(element("span", STATUSES[player.status] ?? player.status, player.status));
+  if (player.last_error) status.append(element("small", player.last_error));
+  const date = element("td");
+  date.append(dateElement(player.fetched_at));
+  row.append(name, height, status, date);
+  return row;
+}
+
+function renderPlayers(data) {
+  pages = data.pages;
+  state.page = data.page;
+  $("previous").setAttribute("aria-disabled", data.page <= 1);
+  $("next").setAttribute("aria-disabled", data.page >= data.pages);
+  $("page-text").textContent =
+    `Página ${data.page} de ${data.pages} · ${data.total} resultados`;
+  if (!changed("rows", data.rows)) return;
+  const focused = document.activeElement?.dataset.id;
+  $("rows").replaceChildren(...data.rows.map(renderRow));
+  if (focused) {
+    $("rows").querySelector(`a[data-id="${CSS.escape(focused)}"]`)
+      ?.focus({ preventScroll: true });
+  }
+}
+
+async function getJson(path, params) {
+  const response = await fetch(`${path}?${new URLSearchParams(params)}`);
+  if (!response.ok) throw new Error(response.status);
+  return response.json();
+}
+
+async function load() {
+  const request = ++latest;
+  try {
+    const [summary, players] = await Promise.all([
+      getJson("/api/summary", { season: state.season }),
+      getJson("/api/players", state),
+    ]);
+    if (request !== latest) return;
+    const empty = summary.total === 0;
+    renderSummary(summary);
+    renderPlayers(players);
+    $("overview").hidden = empty;
+    $("toolbar").hidden = empty;
+    $("season-label").hidden = empty;
+    $("results").hidden = empty || players.total === 0;
+    setMessage(empty
+      ? "Todavía no hay jugadores. Ejecuta «docker compose up» para iniciar el rastreo."
+      : players.total === 0 ? "Ningún jugador coincide con la búsqueda." : "");
+  } catch {
+    if (request !== latest) return;
+    setMessage("No se pudieron cargar los datos. Se volverá a intentar en 10 segundos.", true);
+  }
+}
+
+function update(changes) {
+  Object.assign(state, { page: 1 }, changes);
+  for (const button of document.querySelectorAll("[data-sort]")) {
+    const header = button.closest("th");
+    if (button.dataset.sort === state.sort) {
+      header.setAttribute("aria-sort", state.dir === "asc" ? "ascending" : "descending");
+    } else {
+      header.removeAttribute("aria-sort");
+    }
+  }
+  load();
+}
+
+for (const [value, label] of Object.entries(STATUSES)) {
+  $("status").append(new Option(label, value));
+}
+$("season").addEventListener("change", (event) => update({ season: event.target.value }));
+$("status").addEventListener("change", (event) => update({ status: event.target.value }));
+$("q").addEventListener("input", (event) => {
+  clearTimeout(debounce);
+  debounce = setTimeout(() => update({ q: event.target.value }), 250);
+});
+for (const button of document.querySelectorAll("[data-sort]")) {
+  button.addEventListener("click", () => {
+    const sort = button.dataset.sort;
+    update({ sort, dir: state.sort === sort && state.dir === "asc" ? "desc" : "asc" });
+  });
+}
+$("previous").addEventListener("click", () => {
+  if (state.page > 1) update({ page: state.page - 1 });
+});
+$("next").addEventListener("click", () => {
+  if (state.page < pages) update({ page: state.page + 1 });
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) load();
+});
+setInterval(() => {
+  if (!document.hidden) load();
+}, 10000);
+update({});
+</script>
+</body>
+</html>

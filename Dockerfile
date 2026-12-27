@@ -6,7 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
-COPY *.py pyproject.toml ./
+COPY *.py web.html pyproject.toml ./
 COPY tests ./tests
 
 RUN mkdir /data && chown 1000:1000 /data
