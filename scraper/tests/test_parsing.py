@@ -35,6 +35,20 @@ def test_full_page_has_next_url():
     assert page.next_url == f"{URL}?page=2"
 
 
+@pytest.mark.parametrize(
+    ("href", "accepted"),
+    [("/players?page=2", True), ("/players/fc25?page=2", False), ("/teams?page=2", False)],
+)
+def test_next_link_may_omit_the_current_season(href, accepted):
+    body = page_html(range(1, 51), pages=2, total=60).replace("/players/fc26?page=2", href)
+
+    if accepted:
+        assert parse(body).next_url == f"{URL}?page=2"
+    else:
+        with pytest.raises(ParseError):
+            parse(body)
+
+
 @pytest.mark.parametrize("season", ["fifa05", "fifa23", "fc24"])
 def test_other_seasons_share_the_markup(season):
     page = parse(FIXTURE.replace("fc26", season), f"https://fifaindex.com/players/{season}", season)

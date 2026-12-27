@@ -133,8 +133,10 @@ def parse_list_page(response, season: str) -> ListPage:
     next_url = None
     for link in response.css("nav.pager a[href]"):
         url = urljoin(response.url, link.attrib["href"])
-        if page_number(url) == page + 1 and season_from_url(url) == season:
-            next_url = url
+        # La edición actual se enlaza sin temporada; se pide siempre con ella.
+        path = urlsplit(url).path.rstrip("/")
+        if page_number(url) == page + 1 and path in {"/players", f"/players/{season}"}:
+            next_url = urljoin(url, f"/players/{season}?page={page + 1}")
     if (next_url is None) != (page == pages):
         raise ParseError(f"enlace a la página siguiente incoherente en {page} de {pages}")
 
