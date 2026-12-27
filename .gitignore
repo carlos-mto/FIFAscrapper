@@ -145,3 +145,7 @@ dmypy.json
 
 # Cython debug symbols
 cython_debug/
+
+# Datos generados por Docker
+/data/*
+!/data/.gitkeep

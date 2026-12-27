@@ -9,12 +9,12 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urljoin, urlsplit, urlunsplit
 
-from twisted.internet import reactor
+from scrapy.utils.defer import deferred_from_coro, maybe_deferred_to_future
 from twisted.internet.task import deferLater
 
 PLAYER_ID_RE = re.compile(r"/players?/([0-9]+)(?:[-/])", re.IGNORECASE)
 SEASON_RE = re.compile(r"/(fifa[0-9]{2})/?$", re.IGNORECASE)
-HEIGHT_RE = re.compile(r"\b([0-9]{3})\s*cm", re.IGNORECASE)
+HEIGHT_RE = re.compile(r"(?<![0-9])([0-9]{3})\s*cm", re.IGNORECASE)
 
 
 def normalise_url(base_url: str, href: str) -> str:
@@ -139,7 +139,8 @@ def _retry_after_seconds(response) -> int | None:
 class RateLimitMiddleware:
     """Pausa y corta el crawler ante bloqueos consecutivos del sitio."""
 
-    def __init__(self, max_retries: int = 2, block_threshold: int = 3):
+    def __init__(self, crawler, max_retries: int = 2, block_threshold: int = 3):
+        self.crawler = crawler
         self.max_retries = max_retries
         self.block_threshold = block_threshold
         self.consecutive_blocks = 0
@@ -147,11 +148,12 @@ class RateLimitMiddleware:
     @classmethod
     def from_crawler(cls, crawler):
         return cls(
+            crawler,
             max_retries=crawler.settings.getint("RATE_LIMIT_RETRIES", 2),
             block_threshold=crawler.settings.getint("RATE_LIMIT_BLOCK_THRESHOLD", 3),
         )
 
-    def process_response(self, request, response, spider):
+    async def process_response(self, request, response):
         if response.status not in {403, 429}:
             self.consecutive_blocks = 0
             return response
@@ -159,11 +161,12 @@ class RateLimitMiddleware:
         self.consecutive_blocks += 1
         attempts = int(request.meta.get("rate_limit_attempts", 0))
         if self.consecutive_blocks >= self.block_threshold:
-            spider.logger.error(
+            self.crawler.spider.logger.error(
                 "Rate-limit detectado %s veces; deteniendo crawler para preservar estado.",
                 self.consecutive_blocks,
             )
-            spider.crawler.engine.close_spider(spider, reason="rate_limited")
+            # Sin await: el cierre espera a las peticiones en curso, incluida esta.
+            deferred_from_coro(self.crawler.engine.close_spider_async(reason="rate_limited"))
 
         if attempts >= self.max_retries or self.consecutive_blocks >= self.block_threshold:
             return response
@@ -174,10 +177,24 @@ class RateLimitMiddleware:
         retry_request = request.copy()
         retry_request.dont_filter = True
         retry_request.meta["rate_limit_attempts"] = attempts + 1
-        spider.logger.warning(
+        self.crawler.spider.logger.warning(
             "HTTP %s en %s; reintentando en %s segundos.", response.status, request.url, delay
         )
-        return deferLater(reactor, delay, lambda: retry_request)
+        # Importarlo al cargar el módulo instalaría un reactor distinto al que pide Scrapy.
+        from twisted.internet import reactor
+
+        await maybe_deferred_to_future(deferLater(reactor, delay, lambda: None))
+        return retry_request
+
+
+def run_crawl(process, spider_cls, **kwargs) -> str:
+    """Ejecuta el crawl y devuelve su finish_reason; aborta si no pudo arrancar."""
+    crawler = process.create_crawler(spider_cls)
+    process.crawl(crawler, **kwargs)
+    process.start()
+    if process.bootstrap_failed:
+        raise SystemExit("El crawl falló al arrancar; no se exporta ningún CSV.")
+    return crawler.stats.get_value("finish_reason", "")
 
 
 def scrapy_settings(
@@ -200,6 +217,8 @@ def scrapy_settings(
         "AUTOTHROTTLE_START_DELAY": 5.0,
         "AUTOTHROTTLE_TARGET_CONCURRENCY": 0.2,
         "AUTOTHROTTLE_MAX_DELAY": 300.0,
+        # Una sola en vuelo: así una parada termina antes de que Docker mate el proceso.
+        "CONCURRENT_REQUESTS": 1,
         "CONCURRENT_REQUESTS_PER_DOMAIN": 1,
         "DOWNLOAD_DELAY": 5.0,
         "DOWNLOAD_TIMEOUT": 30,
@@ -212,6 +231,8 @@ def scrapy_settings(
         },
         "FEED_EXPORT_ENCODING": "utf-8",
         "LOG_LEVEL": "INFO",
+        # Servidor local de Scrapy que ejecuta código; aquí no se usa.
+        "REMOTE_CONTROL_ENABLED": False,
     }
     if output is not None:
         settings["FEEDS"] = {

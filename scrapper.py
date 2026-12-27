@@ -3,17 +3,18 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 from typing import ClassVar
 
 import scrapy
 from scrapy.crawler import CrawlerProcess
+from scrapy.exceptions import CloseSpider
 
 from pipeline_common import (
     is_player_url,
     next_page_url,
     normalise_url,
     player_id_from_url,
+    run_crawl,
     scrapy_settings,
     season_from_url,
 )
@@ -33,6 +34,15 @@ class PlayerListSpider(scrapy.Spider):
         self.seen_ids: set[str] = set()
         self.store = PlayerStore(db_path)
         self.start_urls = [f"https://fifaindex.com/players/{self.season}"]
+
+    async def start(self):
+        for url in self.start_urls:
+            yield scrapy.Request(url, errback=self.page_failed, dont_filter=True)
+
+    def page_failed(self, failure):
+        """Sin una página no se conoce la siguiente: la lista quedaría incompleta."""
+        self.logger.error("Falló la página %s: %r", failure.request.url, failure.value)
+        raise CloseSpider("page_failed")
 
     def parse(self, response):
         page_items = []
@@ -57,7 +67,9 @@ class PlayerListSpider(scrapy.Spider):
         if not self.limit or len(self.seen_ids) < self.limit:
             following = next_page_url(response)
             if following:
-                yield response.follow(following, callback=self.parse)
+                yield response.follow(
+                    following, callback=self.parse, errback=self.page_failed
+                )
 
     def closed(self, reason):
         self.store.close()
@@ -75,20 +87,26 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    jobdir = args.jobdir or str(Path("crawls") / args.season / "list")
-    process = CrawlerProcess(scrapy_settings(None, LIST_FIELDS, jobdir=jobdir))
-    process.crawl(
+    # Sin JOBDIR por defecto: tras un bloqueo, su filtro saltaría páginas de la lista.
+    process = CrawlerProcess(scrapy_settings(None, LIST_FIELDS, jobdir=args.jobdir))
+    reason = run_crawl(
+        process,
         PlayerListSpider,
         season=args.season,
         limit=args.limit,
         db_path=args.db,
     )
-    process.start()
 
     store = PlayerStore(args.db)
+    summary = store.summary(args.season)
+    if not summary:
+        store.close()
+        raise SystemExit(f"Sin jugadores para {args.season}; no se sobrescribe {args.output}")
     store.export_urls_csv(args.output, args.season)
-    print(f"Resumen {args.season}: {store.summary(args.season)}")
+    print(f"Resumen {args.season}: {summary}")
     store.close()
+    if reason != "finished":
+        raise SystemExit(f"Crawl incompleto ({reason}); se exportó lo disponible.")
 
 
 if __name__ == "__main__":

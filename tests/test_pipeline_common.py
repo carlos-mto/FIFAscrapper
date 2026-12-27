@@ -52,6 +52,16 @@ def test_height_supports_adjacent_html_text_nodes():
     assert extract_height_cm(detail) == 170
 
 
+def test_height_supports_definition_list_markup():
+    detail = response(
+        "https://fifaindex.com/players/158023-lionel-messi/fifa21",
+        "<html><body><dl><dt>Height</dt><dd>170 cm</dd>"
+        "<dt>Weight</dt><dd>72 kg</dd></dl></body></html>",
+    )
+
+    assert extract_height_cm(detail) == 170
+
+
 def test_read_player_urls_supports_structured_csv(tmp_path):
     path = tmp_path / "players.csv"
     path.write_text(
