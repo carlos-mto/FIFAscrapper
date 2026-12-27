@@ -1,113 +1,62 @@
-# FIFA Scraper
+# MTO FIFA
 
-Scraper de jugadores de FIFA Index usando Python y Scrapy.
+Web y API de jugadores de FIFA y EA Sports FC, en .NET 10 y PostgreSQL. Un scraper en Python
+(Scrapy) lee la lista de jugadores de [FIFA Index](https://fifaindex.com).
 
-## Docker
+> **Uso personal.** Los términos de FIFA Index no permiten scrapers ni uso comercial sin su
+> permiso. Por eso el rastreo automático viene apagado, todo escucha solo en `127.0.0.1` y no se
+> copian imágenes ni se ofrece una exportación masiva. Pide permiso antes de publicar los datos.
 
-Muestra de 10 jugadores (los CSV y la base de datos quedan en `data/`):
-
-```bash
-docker compose up --build
-```
-
-El crawl completo tarda más de 27 horas:
+## Arrancar
 
 ```bash
-LIMIT=0 docker compose up --build
+docker compose up -d --build
 ```
 
-`SEASON` cambia la temporada (por defecto `fifa21`). Los contenedores usan el usuario `1000:1000`;
-si el tuyo es otro: `env UID=$(id -u) GID=$(id -g) docker compose up`.
+- Web: <http://localhost:8115>
+- API: <http://localhost:8115/api/v1/players> (`/seasons`, `/clubs`, `/nations`, `/crawl/status`…)
+- OpenAPI: <http://localhost:8115/openapi/v1.json>
 
-Para reanudar después de una parada o un bloqueo, vuelve a ejecutar el mismo comando.
+Esto no descarga nada del sitio. La configuración está en `.env.example`; cópialo a `.env` para
+cambiarla.
 
-`docker compose up` también arranca el visor, así que el comando sigue en marcha al terminar el
-crawl (`Ctrl+C` para salir).
+## Rastrear
 
-Para repetir errores:
+A mano, una temporada (unas 490 páginas, 40 minutos o más):
 
 ```bash
-docker compose run --rm --no-deps details python /app/details.py --retry-errors
+docker compose run --rm scraper python crawl.py --season fc26
 ```
 
-Para ejecutar los tests:
+Con `--limit 100` se baja solo una muestra. Desde la edición 24 las temporadas se llaman `fc24`,
+`fc25`…; las anteriores, `fifa21`, `fifa22`…
+
+Para que se actualice solo, pon `CRAWL_ENABLED=1` en `.env` y repite `docker compose up -d`. Rastrea
+`CRAWL_SEASONS` de una en una, cada 7 días como mínimo.
+
+El scraper hace una petición cada 5 segundos, respeta `robots.txt` y se detiene si el sitio lo
+bloquea. Si se corta, continúa donde iba durante las 24 horas siguientes. Si la página cambia de
+formato, para sin guardar datos dudosos. El resultado de cada rastreo se ve en `/rastreo`.
+
+## Datos
 
 ```bash
-docker compose run --rm --no-deps -w /app urls pytest -p no:cacheprovider
+docker compose run --rm migrate    # importa una vez data/players.sqlite3 (versión anterior)
+docker compose run --rm backup     # copia de seguridad en backups/
 ```
 
-## Ver los datos
+Los datos viven en el volumen `pgdata`; `docker compose down -v` los borra.
+
+## Tests
 
 ```bash
-docker compose up web
+docker compose --profile test run --rm --build web-tests
+docker compose --profile test run --rm --build scraper-tests
 ```
 
-Abre http://localhost:8115: progreso del crawl, alturas y tabla de jugadores con buscador, en
-solo lectura y accesible únicamente desde este equipo. `WEB_PORT` cambia el puerto.
+## Estructura
 
-## Instalación local
-
-```bash
-python -m venv .venv
-```
-
-Linux:
-
-```bash
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-```
-
-Windows PowerShell:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-```
-
-## Pipeline
-
-Primero genera un CSV estructurado con URLs únicas:
-
-```bash
-python scrapper.py --season fifa21 --output players_urls.csv --db players.sqlite3
-```
-
-Después obtiene los detalles:
-
-```bash
-python details.py --season fifa21 --input players_urls.csv --output players_info.csv --db players.sqlite3
-```
-
-El estado principal queda en `players.sqlite3`; vuelve a ejecutar un comando para reanudar.
-`scrapper.py` recorre la lista desde el principio sin duplicar jugadores y `details.py` solo pide
-los pendientes. `--jobdir` activa de forma opcional el directorio de estado de Scrapy.
-
-Ambos terminan con código distinto de cero si el crawl no se completa.
-
-Para repetir únicamente errores después de un bloqueo temporal:
-
-```bash
-python details.py --season fifa21 --db players.sqlite3 --retry-errors
-```
-
-Para probar una muestra pequeña:
-
-```bash
-python scrapper.py --season fifa21 --limit 10 --output players_urls_sample.csv
-python details.py --input players_urls_sample.csv --limit 10 --output players_info_sample.csv
-```
-
-## Validación
-
-```bash
-pytest
-ruff check .
-```
-
-`players_urls.csv` contiene `player_id`, `season` y `url`.
-`players_info.csv` contiene esos campos más `name`, `height_cm`, `status`, `http_status`,
-`attempts`, `last_error`, `next_retry_at` y `fetched_at`.
-
-El scraper usa AutoThrottle conservador, respeta `robots.txt`, reintenta errores temporales,
-pausa ante `403/429`, detiene el crawl después de bloqueos consecutivos y evita duplicados por ID.
+- `web/`: web y API. Sus migraciones de EF Core son las dueñas del esquema.
+- `scraper/`: `crawl.py` (rastreo), `scheduler.py` (programación), `parsing.py` (lectura de la
+  página) y `store.py` (PostgreSQL).
+- `data/`: datos de la versión anterior, en SQLite y CSV.

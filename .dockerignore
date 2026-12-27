@@ -1,7 +1,0 @@
-*
-!requirements.txt
-!*.py
-!web.html
-!pyproject.toml
-!tests/
-**/__pycache__

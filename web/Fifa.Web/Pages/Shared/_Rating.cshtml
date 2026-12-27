@@ -1,0 +1,9 @@
+@model short?
+@if (Model is null)
+{
+    <span class="muted">@Ui.None</span>
+}
+else
+{
+    <span class="rating @Ui.Tier(Model)">@Model</span>
+}

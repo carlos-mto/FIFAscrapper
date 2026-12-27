@@ -1,0 +1,63 @@
+@page
+@model Fifa.Web.Pages.Clubes.IndexModel
+@{
+    ViewData["Title"] = "Clubes";
+}
+<h1>Clubes</h1>
+@if (Model.Seasons.Count == 0)
+{
+    <partial name="_NoData" />
+}
+else
+{
+    <form method="get" class="filters" role="search">
+        <label class="grow">Nombre <input type="search" name="q" value="@Model.Search" maxlength="64"></label>
+        <label>Temporada
+            <select name="season">
+                @foreach (var s in Model.Seasons)
+                {
+                    <option value="@s" selected="@(s == Model.Season)">@Ui.Season(s)</option>
+                }
+            </select>
+        </label>
+        <button type="submit">Filtrar</button>
+    </form>
+
+    var result = Model.Result!;
+    <p class="muted" role="status">@Ui.Count(result.Total, "club", "clubes") · @Ui.Season(Model.Season)</p>
+    @if (result.Items.Count == 0)
+    {
+        <section class="empty">
+            <h2>Sin resultados</h2>
+            <p>No hay clubes para esta búsqueda o temporada. <a asp-page="/Clubes/Index">Quitar filtros</a></p>
+        </section>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <caption class="sr">Clubes de @Ui.Season(Model.Season)</caption>
+                <thead>
+                    <tr><th scope="col">Club</th><th scope="col" class="num">Jugadores</th><th scope="col" class="num">Media</th><th scope="col" class="num">Mejor</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var c in result.Items)
+                    {
+                        <tr>
+                            <th scope="row"><a asp-page="/Clubes/Club" asp-route-id="@c.Id" asp-route-season="@Model.Season">@c.Name</a>
+                                @if (c.BestPlayer is not null)
+                                {
+                                    <span class="meta">Mejor: @c.BestPlayer</span>
+                                }
+                            </th>
+                            <td class="num">@c.Players</td>
+                            <td class="num">@(c.AverageOvr?.ToString("0") ?? Ui.None)</td>
+                            <td class="num"><partial name="_Rating" model="c.BestOvr" /></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <partial name="_Pager" model="new Pager(result.Page, result.PageSize, result.Total)" />
+    }
+}

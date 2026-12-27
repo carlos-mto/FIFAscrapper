@@ -1,0 +1,124 @@
+@page "/jugadores/{season}/{id:int}"
+@using System.Text.Json
+@model JugadorModel
+@{
+    ViewData["Title"] = Model.Profile?.Player.Name ?? "Jugador no encontrado";
+}
+@if (Model.Profile is not { } profile)
+{
+    <h1>Jugador no encontrado</h1>
+    <p><a asp-page="/Index">Volver a la lista</a></p>
+}
+else
+{
+    var p = profile.Player;
+    var d = profile.Details;
+    var club = p.Club ?? (p.Listed ? "Agente libre" : Ui.None);
+    <h1>@p.Name</h1>
+    <p class="muted">@Ui.Season(p.Season)@(p.Position is null ? "" : $" · {p.Position}")</p>
+    @if (p.RemovedAt is not null)
+    {
+        <p><span class="tag">Baja</span> Ya no aparece en la lista desde @Ui.Time(p.RemovedAt).</p>
+    }
+    else if (!p.Listed)
+    {
+        <p class="muted">Importado de los datos anteriores; todavía no apareció en un rastreo de la lista.</p>
+    }
+
+    <dl class="ratings">
+        <div><dt>Media</dt><dd><partial name="_Rating" model="p.Ovr" /></dd></div>
+        <div><dt>Potencial</dt><dd><partial name="_Rating" model="p.Pot" /></dd></div>
+    </dl>
+
+    <dl class="facts">
+        <div><dt>Edad</dt><dd>@(p.Age?.ToString() ?? Ui.None)</dd></div>
+        <div>
+            <dt>Club</dt>
+            <dd>
+                @if (p.ClubId is { } clubId)
+                {
+                    <a asp-page="/Clubes/Club" asp-route-id="@clubId" asp-route-season="@p.Season">@club</a>
+                }
+                else
+                {
+                    @club
+                }
+            </dd>
+        </div>
+        <div><dt>Nación</dt><dd>@(p.Nation ?? Ui.None)</dd></div>
+        @if (d is not null)
+        {
+            Fact("Altura", d.HeightCm is null ? null : $"{d.HeightCm} cm");
+            Fact("Peso", d.WeightKg is null ? null : $"{d.WeightKg} kg");
+            Fact("Valor", d.ValueEur is { } value ? $"€{Ui.Number(value)}" : null);
+            Fact("Sueldo semanal", d.WageEurWeek is { } wage ? $"€{Ui.Number(wage)}" : null);
+            Fact("Contrato hasta", d.ContractUntil?.ToString());
+            Fact("Pie preferido", d.PreferredFoot switch { "Left" => "Izquierdo", "Right" => "Derecho", _ => null });
+            Fact("Filigranas", d.SkillMoves is null ? null : $"{d.SkillMoves} de 5");
+            Fact("Pierna mala", d.WeakFoot is null ? null : $"{d.WeakFoot} de 5");
+            Fact("Reputación internacional", d.IntlRep is null ? null : $"{d.IntlRep} de 5");
+        }
+    </dl>
+
+    @if (d is not null)
+    {
+        Stats("Estadísticas principales", d.FaceStats);
+        Stats("Atributos", d.Attributes);
+        if (d.Playstyles is { ValueKind: JsonValueKind.Array } styles && styles.GetArrayLength() > 0)
+        {
+            <h2>Estilos de juego</h2>
+            <p>@string.Join(", ", styles.EnumerateArray().Select(x => x.ValueKind == JsonValueKind.Object && x.TryGetProperty("name", out var n) ? n.ToString() : x.ToString()))</p>
+        }
+    }
+
+    <h2>Historial de valoraciones</h2>
+    @if (profile.History.Count == 0)
+    {
+        <p class="muted">Sin historial todavía.</p>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table>
+                <caption class="sr">Cambios de valoración y club</caption>
+                <thead><tr><th scope="col">Fecha</th><th scope="col" class="num">Media</th><th scope="col" class="num">Potencial</th><th scope="col">Club</th></tr></thead>
+                <tbody>
+                    @foreach (var h in profile.History)
+                    {
+                        <tr>
+                            <th scope="row">@h.ObservedAt.UtcDateTime.ToString("yyyy-MM-dd")</th>
+                            <td class="num">@h.Ovr</td>
+                            <td class="num">@h.Pot</td>
+                            <td>@(h.Club ?? "Agente libre")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <p><a href="@profile.SourceUrl" rel="noreferrer">Ver en la fuente</a></p>
+}
+@functions {
+    void Fact(string label, string? value)
+    {
+        if (value is not null)
+        {
+            <div><dt>@label</dt><dd>@value</dd></div>
+        }
+    }
+
+    void Stats(string title, JsonElement? stats)
+    {
+        if (stats is { ValueKind: JsonValueKind.Object } values)
+        {
+            <h2>@title</h2>
+            <dl class="facts">
+                @foreach (var item in values.EnumerateObject())
+                {
+                    <div><dt>@item.Name</dt><dd>@item.Value.ToString()</dd></div>
+                }
+            </dl>
+        }
+    }
+}

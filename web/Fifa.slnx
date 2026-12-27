@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="Fifa.Web/Fifa.Web.csproj" />
+  <Project Path="Fifa.Tests/Fifa.Tests.csproj" />
+</Solution>
