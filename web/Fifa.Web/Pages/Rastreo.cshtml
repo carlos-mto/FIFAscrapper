@@ -1,0 +1,64 @@
+@page
+@model RastreoModel
+@{
+    ViewData["Title"] = "Rastreo";
+}
+<h1>Rastreo</h1>
+<p>Rastreo automático: <strong>@(Model.Schedule.Enabled ? "activado" : "desactivado")</strong></p>
+<p class="muted">
+    Temporadas: @string.Join(", ", Model.Schedule.Seasons.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries).Select(Ui.Season)) · cada @Model.Schedule.IntervalDays días.
+    Es la configuración; no comprueba que el contenedor del rastreador esté en marcha.
+</p>
+
+@if (Model.Current is { } run)
+{
+    <h2>En curso</h2>
+    <p>
+        @Ui.Season(run.Season) · @Ui.Kind(run.Kind).ToLowerInvariant() · página @run.PagesDone de @(run.PagesTotal?.ToString() ?? "?")
+        · última señal @Ui.Time(run.HeartbeatAt)
+    </p>
+}
+
+<h2>Historial</h2>
+@if (Model.Runs.Count == 0)
+{
+    <section class="empty">
+        <p>Todavía no se ha ejecutado ningún rastreo. Para lanzar uno a mano:</p>
+        <pre><code>docker compose run --rm scraper python crawl.py --season fc26</code></pre>
+    </section>
+}
+else
+{
+    <div class="table-wrap">
+        <table class="runs">
+            <caption class="sr">Últimos 20 rastreos</caption>
+            <thead>
+                <tr>
+                    <th scope="col">Inicio</th><th scope="col">Temporada</th><th scope="col">Resultado</th>
+                    <th scope="col" class="num">Páginas</th><th scope="col" class="num">Vistos</th>
+                    <th scope="col" class="num">Nuevos</th><th scope="col" class="num">Cambios</th><th scope="col" class="num">Bajas</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Model.Runs)
+                {
+                    <tr>
+                        <th scope="row">@Ui.Time(r.StartedAt)<span class="meta">@Ui.Kind(r.Kind) · @Ui.Trigger(r.TriggeredBy)</span></th>
+                        <td>@Ui.Season(r.Season)</td>
+                        <td class="result">@Ui.Reason(r.Reason)@(r.Attempts > 1 ? $" (intento {r.Attempts})" : "")
+                            @if (r.Error is not null)
+                            {
+                                <span class="meta">@r.Error</span>
+                            }
+                        </td>
+                        <td class="num">@r.PagesDone@(r.PagesTotal is null ? "" : $"/{r.PagesTotal}")</td>
+                        <td class="num">@r.PlayersSeen</td>
+                        <td class="num">@r.PlayersNew</td>
+                        <td class="num">@r.PlayersChanged</td>
+                        <td class="num">@r.PlayersRemoved</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

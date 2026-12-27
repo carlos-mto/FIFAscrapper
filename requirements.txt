@@ -1,6 +1,0 @@
-# Runtime
-Scrapy>=2.17,<3
-
-# Development
-pytest>=8,<9
-ruff>=0.12,<1

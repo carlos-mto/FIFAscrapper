@@ -1,0 +1,8 @@
+@page "/error/{code:int}"
+@model ErrorModel
+@{
+    ViewData["Title"] = Model.Title;
+}
+<h1>@Model.Title</h1>
+<p>@Model.Detail</p>
+<p><a asp-page="/Index">Ir a la lista de jugadores</a></p>

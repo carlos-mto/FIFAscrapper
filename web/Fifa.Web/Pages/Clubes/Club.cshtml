@@ -1,0 +1,27 @@
+@page "/clubes/{id:int}"
+@model Fifa.Web.Pages.Clubes.ClubModel
+@{
+    ViewData["Title"] = Model.Name ?? "Club no encontrado";
+}
+@if (Model.Name is null)
+{
+    <h1>Club no encontrado</h1>
+    <p><a asp-page="/Clubes/Index">Volver a clubes</a></p>
+}
+else
+{
+    var squad = Model.Squad!;
+    <h1>@Model.Name</h1>
+    @if (squad.Items.Count == 0)
+    {
+        <section class="empty">
+            <h2>Sin resultados</h2>
+            <p>Este club no tiene jugadores en esta temporada. <a asp-page="/Clubes/Index">Volver a clubes</a></p>
+        </section>
+    }
+    else
+    {
+        <p class="muted">@Ui.Count(squad.Total, "jugador", "jugadores") · @Ui.Season(Model.Season)</p>
+        <partial name="_PlayerTable" model='new PlayerTable($"Plantilla de {Model.Name}", squad.Items)' />
+    }
+}

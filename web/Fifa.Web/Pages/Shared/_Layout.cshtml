@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>@ViewData["Title"] · MTO FIFA</title>
+    <link rel="stylesheet" href="~/app.css" asp-append-version="true">
+    <script src="~/app.js" asp-append-version="true" defer></script>
+</head>
+<body>
+    <a class="skip" href="#contenido">Saltar al contenido</a>
+    <header class="top">
+        <strong>MTO FIFA</strong>
+        <nav aria-label="Principal">
+            <a asp-page="/Index" aria-current="@Current("/Index", "/Jugador")">Jugadores</a>
+            <a asp-page="/Clubes/Index" aria-current="@Current("/Clubes/Index", "/Clubes/Club")">Clubes</a>
+            <a asp-page="/Rastreo" aria-current="@Current("/Rastreo")">Rastreo</a>
+        </nav>
+    </header>
+    <main id="contenido">
+        @RenderBody()
+    </main>
+    <footer>Datos: <a href="https://fifaindex.com" rel="noreferrer">FIFA Index</a> — uso personal, no comercial</footer>
+</body>
+</html>
+@functions {
+    string? Current(params string[] pages) => pages.Contains(ViewContext.RouteData.Values["page"] as string) ? "page" : null;
+}

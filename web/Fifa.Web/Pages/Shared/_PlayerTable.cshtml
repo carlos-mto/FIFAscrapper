@@ -1,0 +1,77 @@
+@model PlayerTable
+<div class="table-wrap">
+    <table class="players">
+        <caption class="sr">@Model.Caption</caption>
+        <thead>
+            <tr>
+                <th scope="col" class="num rank"><abbr title="Puesto">#</abbr></th>
+                @{ Header("name", "Jugador", ""); }
+                <th scope="col" class="pos">Pos<span class="sr">ición</span></th>
+                @{ Header("ovr", "Media", "num ovr"); Header("pot", "Potencial", "num", "Pot."); Header("age", "Edad", "num wide"); }
+                <th scope="col" class="wide">Club</th>
+                <th scope="col" class="wide">Nación</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var (p, index) in Model.Players.Select((p, i) => (p, i)))
+            {
+                var club = p.Club ?? (p.Listed ? "Agente libre" : Ui.None);
+                <tr>
+                    <td class="num rank">@(Model.FirstRank + index)</td>
+                    <th scope="row">
+                        <a asp-page="/Jugador" asp-route-season="@p.Season" asp-route-id="@p.PlayerId">@p.Name</a>
+                        @if (p.RemovedAt is not null)
+                        {
+                            <span class="tag">Baja</span>
+                        }
+                        <span class="sub">@club · @(p.Nation ?? Ui.None)@(p.Age is null ? "" : $" · {p.Age} años")</span>
+                    </th>
+                    <td class="pos">@(p.Position ?? Ui.None)</td>
+                    <td class="num ovr"><partial name="_Rating" model="p.Ovr" /></td>
+                    <td class="num"><partial name="_Rating" model="p.Pot" /></td>
+                    <td class="num wide">@(p.Age?.ToString() ?? Ui.None)</td>
+                    <td class="wide">
+                        @if (p.ClubId is { } clubId)
+                        {
+                            <a asp-page="/Clubes/Club" asp-route-id="@clubId" asp-route-season="@p.Season">@club</a>
+                        }
+                        else
+                        {
+                            @club
+                        }
+                    </td>
+                    <td class="wide">@(p.Nation ?? Ui.None)</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+@functions {
+    void Header(string key, string label, string css, string? brief = null)
+    {
+        if (Model.Filter is not { } filter)
+        {
+            <th scope="col" class="@css">@{ Label(label, brief); }</th>
+            return;
+        }
+        var active = Catalog.SortOf(filter) == key;
+        var desc = Catalog.Descending(filter);
+        var next = active ? (desc ? "asc" : "desc") : null;
+        var href = Ui.Link(Context.Request, ("sort", key), ("dir", next), ("page", null));
+        <th scope="col" class="@css" aria-sort="@(active ? (desc ? "descending" : "ascending") : null)">
+            <a href="@href">@{ Label(label, brief); }@(active ? (desc ? " ↓" : " ↑") : "")</a>
+        </th>
+    }
+
+    void Label(string label, string? brief)
+    {
+        if (brief is null)
+        {
+            @label
+        }
+        else
+        {
+            <span class="wide">@label</span><abbr class="narrow" title="@label">@brief</abbr>
+        }
+    }
+}

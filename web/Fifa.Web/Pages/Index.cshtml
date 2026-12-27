@@ -1,0 +1,162 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Jugadores";
+    var f = Model.Filter;
+    var preset = Ui.Ages.Any(a => a.Min == f.MinAge && a.Max == f.MaxAge);
+    var more = f.MinOvr is not null || f.MaxOvr is not null || !preset || f.IncludeRemoved == true;
+}
+<h1 class="list-title">Jugadores</h1>
+@if (Model.Seasons.Count == 0)
+{
+    <partial name="_NoData" />
+}
+else
+{
+    <div class="quick">
+        <nav class="seg" aria-label="Tipo de posición">
+            @foreach (var (key, label) in Ui.Groups)
+            {
+                <a href="@With(("group", key), ("position", null), ("unrated", null))" aria-current="@Mark(f.Group == key)">@label</a>
+            }
+        </nav>
+        <nav class="seg" aria-label="Edad">
+            <span aria-hidden="true" class="@(preset ? null : "wide")">Edad</span>
+            @foreach (var (min, max, label) in Ui.Ages)
+            {
+                <a href="@With(("minAge", min?.ToString()), ("maxAge", max?.ToString()), ("unrated", null))" aria-current="@Mark(f.MinAge == min && f.MaxAge == max)">@label</a>
+            }
+            @if (!preset)
+            {
+                <a href="@With()" aria-current="true">Personalizada</a>
+            }
+        </nav>
+        @if (f.Group is not null and not "gk" && PlayerFilter.Groups.TryGetValue(f.Group, out var positions))
+        {
+            <nav class="seg positions" aria-label="Posición">
+                <a href="@With(("position", null))" aria-current="@Mark(f.Position is null)">Todas</a>
+                @foreach (var position in positions)
+                {
+                    <a href="@With(("position", position))" aria-current="@Mark(f.Position == position)">@position</a>
+                }
+            </nav>
+        }
+    </div>
+
+    <form method="get" class="filters" role="search" data-autosubmit>
+        <label class="country"><span class="sr">País</span>
+            <select name="nationId" id="nationId">
+                <option value="">Todos los países</option>
+                @foreach (var n in Model.Nations)
+                {
+                    <option value="@n.Id" selected="@(n.Id == f.NationId)">@n.Name</option>
+                }
+            </select>
+        </label>
+        <label><span class="sr">Temporada</span>
+            <select name="season" id="season">
+                @foreach (var s in Model.Seasons)
+                {
+                    <option value="@s" selected="@(s == Model.Season)">@Ui.Season(s)</option>
+                }
+            </select>
+        </label>
+        <label class="grow"><span class="sr">Nombre</span>
+            <input type="search" name="q" value="@f.Q" maxlength="64" placeholder="Buscar por nombre">
+        </label>
+        <button type="submit">Filtrar</button>
+        <details open="@more">
+            <summary>Más filtros</summary>
+            <div class="filters">
+                <label>Media mín. <input type="number" name="minOvr" min="1" max="99" value="@f.MinOvr"></label>
+                <label>Media máx. <input type="number" name="maxOvr" min="1" max="99" value="@f.MaxOvr"></label>
+                <label>Edad mín. <input type="number" name="minAge" min="14" max="70" value="@f.MinAge"></label>
+                <label>Edad máx. <input type="number" name="maxAge" min="14" max="70" value="@f.MaxAge"></label>
+                <label class="check"><input type="checkbox" name="includeRemoved" value="true" checked="@(f.IncludeRemoved == true)"> Incluir bajas</label>
+                <button type="submit">Aplicar</button>
+            </div>
+        </details>
+        @foreach (var (name, value) in new[] { ("group", f.Group), ("position", f.Position), ("clubId", f.ClubId?.ToString()),
+            ("unrated", f.Unrated == true ? "true" : null), ("sort", f.Sort), ("dir", f.Dir) })
+        {
+            if (value is not null)
+            {
+                <input type="hidden" name="@name" value="@value">
+            }
+        }
+    </form>
+
+    @if (!ModelState.IsValid)
+    {
+        <div class="empty" role="alert">
+            <h2>Revisa los filtros</h2>
+            <ul>
+                @foreach (var error in ModelState.Values.SelectMany(v => v.Errors))
+                {
+                    <li>@error.ErrorMessage</li>
+                }
+            </ul>
+            <p><a asp-page="/Index">Limpiar todo</a></p>
+        </div>
+    }
+    else if (Model.Result is { } result)
+    {
+        var active = Active().ToList();
+        @if (active.Count > 0)
+        {
+            <ul class="chips" aria-label="Filtros activos">
+                @foreach (var (label, keys) in active)
+                {
+                    <li><a href="@With([.. keys.Select(k => (k, (string?)null))])" aria-label="Quitar filtro @label">@label <span aria-hidden="true">×</span></a></li>
+                }
+                <li><a class="clear" asp-page="/Index" asp-route-season="@f.Season">Limpiar todo</a></li>
+            </ul>
+        }
+        <p class="muted summary" role="status">
+            @Ui.Count(result.Total, "jugador", "jugadores") · @Ui.Season(Model.Season)
+            @if (Model.Unrated > 0)
+            {
+                <span>· @Ui.Count(Model.Unrated, "jugador", "jugadores") sin valoración · <a href="@With(("unrated", "true"))">ver</a></span>
+            }
+        </p>
+        @if (result.Items.Count == 0)
+        {
+            <section class="empty">
+                <h2>Sin resultados</h2>
+                <p>Ningún jugador cumple estos filtros. <a asp-page="/Index">Limpiar todo</a></p>
+            </section>
+        }
+        else
+        {
+            <partial name="_PlayerTable" model='new PlayerTable($"Jugadores de {Ui.Season(Model.Season)}", result.Items, f, (result.Page - 1) * result.PageSize + 1)' />
+            <partial name="_Pager" model="new Pager(result.Page, result.PageSize, result.Total)" />
+        }
+    }
+}
+@functions {
+    // Every link keeps the other filters and goes back to the first page.
+    string With(params (string Key, string? Value)[] changes) => Ui.Link(Request, [.. changes, ("page", null)]);
+
+    static string? Mark(bool current) => current ? "true" : null;
+
+    IEnumerable<(string Label, string[] Keys)> Active()
+    {
+        var f = Model.Filter;
+        if (f.Group is not null) yield return (Ui.Groups.First(g => g.Key == f.Group).Label, ["group", "position"]);
+        if (f.Position is not null) yield return (f.Position, ["position"]);
+        if (f.MinAge is not null || f.MaxAge is not null)
+        {
+            var label = Ui.Ages.FirstOrDefault(a => a.Min == f.MinAge && a.Max == f.MaxAge).Label
+                ?? (f.MinAge is null ? $"Edad hasta {f.MaxAge}" : f.MaxAge is null ? $"Edad desde {f.MinAge}" : $"Edad {f.MinAge}-{f.MaxAge}");
+            yield return (label, ["minAge", "maxAge"]);
+        }
+        if (f.NationId is not null)
+            yield return (Model.Nations.FirstOrDefault(n => n.Id == f.NationId)?.Name ?? "País sin jugadores", ["nationId"]);
+        if (f.ClubId is not null) yield return (Model.ClubName ?? "Club desconocido", ["clubId"]);
+        if (!string.IsNullOrWhiteSpace(f.Q)) yield return ($"«{f.Q.Trim()}»", ["q"]);
+        if (f.MinOvr is not null) yield return ($"Media desde {f.MinOvr}", ["minOvr"]);
+        if (f.MaxOvr is not null) yield return ($"Media hasta {f.MaxOvr}", ["maxOvr"]);
+        if (f.IncludeRemoved == true) yield return ("Con bajas", ["includeRemoved"]);
+        if (f.Unrated == true) yield return ("Sin valoración", ["unrated"]);
+    }
+}

@@ -1,0 +1,24 @@
+@model Pager
+<nav class="pager" aria-label="Paginación">
+    @if (Model.Page > 1)
+    {
+        <a href="@Ui.Link(Context.Request, ("page", (Model.Page - 1).ToString()))" rel="prev">← Anterior</a>
+    }
+    else
+    {
+        <span aria-hidden="true" class="muted">← Anterior</span>
+    }
+    <span>Página @Model.Page de @Model.Pages</span>
+    @if (Model.Page < Model.Pages && (long)Model.Page * Model.PageSize <= PlayerFilter.MaxOffset)
+    {
+        <a href="@Ui.Link(Context.Request, ("page", (Model.Page + 1).ToString()))" rel="next">Siguiente →</a>
+    }
+    else
+    {
+        <span aria-hidden="true" class="muted">Siguiente →</span>
+    }
+</nav>
+@if (Model.Page < Model.Pages && (long)Model.Page * Model.PageSize > PlayerFilter.MaxOffset)
+{
+    <p class="muted">Se muestran hasta @Ui.Number(PlayerFilter.MaxOffset) resultados. Afina los filtros para ver el resto.</p>
+}

@@ -1,34 +1,160 @@
 name: mto-fifascrapper
 
-x-app: &app
-  build: .
-  image: mto-fifascrapper
-  user: "${UID:-1000}:${GID:-1000}"
-  volumes:
-    - ./data:/data
-  stop_grace_period: 60s
+x-hardening: &hardening
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+# The web only shows these; the scraper acts on them.
+x-crawl: &crawl
+  CRAWL_ENABLED: ${CRAWL_ENABLED:-0}
+  CRAWL_SEASONS: ${CRAWL_SEASONS:-fc26,fc27}
+  CRAWL_INTERVAL_DAYS: ${CRAWL_INTERVAL_DAYS:-7}
+
+x-web: &web
+  build:
+    context: ./web
+  image: ${COMPOSE_PROJECT_NAME:-mto-fifascrapper}-web
+
+x-scraper: &scraper
+  build: ./scraper
+  image: ${COMPOSE_PROJECT_NAME:-mto-fifascrapper}-scraper
+  user: "1000:1000"
 
 services:
-  urls:
-    <<: *app
-    command: ["python", "/app/scrapper.py", "--season", "${SEASON:-fifa21}", "--limit", "${LIMIT:-10}"]
-
-  details:
-    <<: *app
-    command: ["python", "/app/details.py", "--season", "${SEASON:-fifa21}", "--limit", "${LIMIT:-10}"]
-    depends_on:
-      urls:
-        condition: service_completed_successfully
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-fifa}
+      POSTGRES_USER: ${POSTGRES_USER:-fifa}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fifa_dev_only}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [db]
+    restart: unless-stopped
 
   web:
-    <<: *app
-    command: ["python", "/app/web.py", "--db", "players.sqlite3", "--host", "0.0.0.0", "--port", "8000"]
-    ports:
-      - "127.0.0.1:${WEB_PORT:-8115}:8000"
+    <<: [*hardening, *web]
+    environment:
+      <<: *crawl
+      ConnectionStrings__Default: Host=postgres;Database=${POSTGRES_DB:-fifa};Username=${POSTGRES_USER:-fifa};Password=${POSTGRES_PASSWORD:-fifa_dev_only}
+    ports: ["127.0.0.1:${WEB_PORT:-8115}:8080"]
+    networks: [db, edge]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  scraper:
+    <<: [*hardening, *scraper]
+    environment:
+      <<: *crawl
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fifa}:${POSTGRES_PASSWORD:-fifa_dev_only}@postgres:5432/${POSTGRES_DB:-fifa}
+    stop_grace_period: 60s
     healthcheck:
       test:
         - CMD
         - python
         - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=3)"
-      interval: 10s
+        - "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/heartbeat') > 180)"
+      interval: 30s
+      start_period: 90s
+    networks: [db, edge]
+    depends_on:
+      web:
+        condition: service_healthy
+
+  # One-off import of the SQLite data left by the previous version.
+  migrate:
+    <<: *scraper
+    profiles: ["migrate"]
+    command: ["python", "migrate_sqlite.py"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fifa}:${POSTGRES_PASSWORD:-fifa_dev_only}@postgres:5432/${POSTGRES_DB:-fifa}
+    volumes:
+      - ./data:/legacy:ro
+    networks: [db]
+    depends_on:
+      web:
+        condition: service_healthy
+
+  backup:
+    profiles: ["backup"]
+    image: postgres:17-alpine
+    command:
+      - sh
+      - -c
+      - >-
+        f=/backups/fifa-$$(date -u +%Y%m%dT%H%M%SZ).dump &&
+        pg_dump -h postgres -Fc -f "$$f" && chown 1000:1000 /backups "$$f" && echo "$$f"
+    environment:
+      PGDATABASE: ${POSTGRES_DB:-fifa}
+      PGUSER: ${POSTGRES_USER:-fifa}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-fifa_dev_only}
+    volumes:
+      - ./backups:/backups
+    # Runs as root only to hand the file to uid 1000, whoever created ./backups.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    security_opt: ["no-new-privileges:true"]
+    networks: [db]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web-tests:
+    profiles: ["test"]
+    build:
+      context: ./web
+      target: build
+    command: ["dotnet", "test", "Fifa.Tests", "-c", "Release", "--no-build"]
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=fifa_test;Username=${POSTGRES_USER:-fifa};Password=${POSTGRES_PASSWORD:-fifa_dev_only}
+    networks: [db]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Creates the schema the scraper tests run against.
+  migrate-test:
+    <<: *web
+    profiles: ["test"]
+    command: ["--migrate-only"]
+    environment:
+      ConnectionStrings__Default: Host=postgres;Database=fifa_scraper_test;Username=${POSTGRES_USER:-fifa};Password=${POSTGRES_PASSWORD:-fifa_dev_only}
+    networks: [db]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  scraper-tests:
+    <<: *scraper
+    profiles: ["test"]
+    command: ["pytest", "-p", "no:cacheprovider"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-fifa}:${POSTGRES_PASSWORD:-fifa_dev_only}@postgres:5432/fifa_scraper_test
+    networks: [db]
+    depends_on:
+      migrate-test:
+        condition: service_completed_successfully
+
+networks:
+  # Postgres has no route out; edge carries the web's published port and the scraper's egress.
+  db:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${DB_SUBNET:-10.220.51.0/24}
+  edge:
+    ipam:
+      config:
+        - subnet: ${EDGE_SUBNET:-10.220.52.0/24}
+
+volumes:
+  pgdata:
