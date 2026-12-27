@@ -13,6 +13,7 @@ from pipeline_common import (
     extract_height_cm,
     extract_player_name,
     read_player_urls,
+    run_crawl,
     scrapy_settings,
 )
 from storage import PlayerStore
@@ -101,17 +102,19 @@ def main() -> None:
     players = store.pending_players(args.season, retry_errors=args.retry_errors, limit=args.limit)
     store.close()
     if not players:
-        raise SystemExit(f"No hay jugadores pendientes para {args.season} en {args.db}")
+        print(f"No hay jugadores pendientes para {args.season} en {args.db}")
+        return
 
-    jobdir = args.jobdir or str(Path("crawls") / args.season / "details")
-    process = CrawlerProcess(scrapy_settings(None, DETAIL_FIELDS, jobdir=jobdir))
-    process.crawl(PlayerDetailsSpider, players=players, db_path=args.db)
-    process.start()
+    # Sin JOBDIR por defecto: SQLite ya sabe qué falta y su filtro saltaría los reintentos.
+    process = CrawlerProcess(scrapy_settings(None, DETAIL_FIELDS, jobdir=args.jobdir))
+    reason = run_crawl(process, PlayerDetailsSpider, players=players, db_path=args.db)
 
     export_store = PlayerStore(args.db)
     export_store.export_csv(args.output, args.season)
     print(f"Resumen {args.season}: {export_store.summary(args.season)}")
     export_store.close()
+    if reason != "finished":
+        raise SystemExit(f"Crawl incompleto ({reason}); se exportó lo disponible.")
 
 
 if __name__ == "__main__":

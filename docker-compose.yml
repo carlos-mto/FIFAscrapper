@@ -1,0 +1,21 @@
+name: mto-fifascrapper
+
+x-app: &app
+  build: .
+  image: mto-fifascrapper
+  user: "${UID:-1000}:${GID:-1000}"
+  volumes:
+    - ./data:/data
+  stop_grace_period: 60s
+
+services:
+  urls:
+    <<: *app
+    command: ["python", "/app/scrapper.py", "--season", "${SEASON:-fifa21}", "--limit", "${LIMIT:-10}"]
+
+  details:
+    <<: *app
+    command: ["python", "/app/details.py", "--season", "${SEASON:-fifa21}", "--limit", "${LIMIT:-10}"]
+    depends_on:
+      urls:
+        condition: service_completed_successfully

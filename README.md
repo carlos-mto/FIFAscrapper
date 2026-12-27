@@ -2,10 +2,48 @@
 
 Scraper de jugadores de FIFA Index usando Python y Scrapy.
 
-## Instalación
+## Docker
+
+Muestra de 10 jugadores (los CSV y la base de datos quedan en `data/`):
+
+```bash
+docker compose up --build
+```
+
+El crawl completo tarda más de 27 horas:
+
+```bash
+LIMIT=0 docker compose up --build
+```
+
+`SEASON` cambia la temporada (por defecto `fifa21`). Los contenedores usan el usuario `1000:1000`;
+si el tuyo es otro: `env UID=$(id -u) GID=$(id -g) docker compose up`.
+
+Para reanudar después de una parada o un bloqueo, vuelve a ejecutar el mismo comando.
+
+Para repetir errores:
+
+```bash
+docker compose run --rm --no-deps details python /app/details.py --retry-errors
+```
+
+Para ejecutar los tests:
+
+```bash
+docker compose run --rm --no-deps -w /app urls pytest -p no:cacheprovider
+```
+
+## Instalación local
 
 ```bash
 python -m venv .venv
+```
+
+Linux:
+
+```bash
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
 Windows PowerShell:
@@ -29,8 +67,11 @@ Después obtiene los detalles:
 python details.py --season fifa21 --input players_urls.csv --output players_info.csv --db players.sqlite3
 ```
 
-El estado principal queda en `players.sqlite3`. Los directorios `crawls/<season>/list`
-y `crawls/<season>/details` permiten pausar y reanudar cada etapa.
+El estado principal queda en `players.sqlite3`; vuelve a ejecutar un comando para reanudar.
+`scrapper.py` recorre la lista desde el principio sin duplicar jugadores y `details.py` solo pide
+los pendientes. `--jobdir` activa de forma opcional el directorio de estado de Scrapy.
+
+Ambos terminan con código distinto de cero si el crawl no se completa.
 
 Para repetir únicamente errores después de un bloqueo temporal:
 
